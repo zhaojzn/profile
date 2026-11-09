@@ -1,6 +1,19 @@
 # profile
 personal profile.
 
+## Running log
+
+The existing Stravify API supplies recorded Strava best efforts for 5K, 10K,
+half marathon and marathon. PBs use elapsed effort times, never an extrapolated
+average pace. A distance without a recorded effort stays empty.
+
+Run details use Strava's activity-level average/max heart rate and exact zone
+buckets. The frontend does not estimate zones from age, an assumed maximum,
+or downsampled chart streams. Whole-number zone percentages total 100%.
+Spotify supplies matching song covers and track links; Last.fm still supplies
+the listening history. Backend caches are additive and don't modify Strava
+activity descriptions or replace music history.
+
 ## Listening status
 
 The homepage reads `/api/now-playing`, backed by Last.fm. It shows the current

@@ -120,6 +120,10 @@ body:has(.personal-page) {
   color: #66645c;
 }
 
+.personal-running-link {
+  white-space: nowrap;
+}
+
 .personal-page #work {
   margin-top: 42px;
 }

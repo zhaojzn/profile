@@ -62,7 +62,11 @@ export default function RunDetail() {
   }
 
   const hasStreams = run.streams && run.streams.time?.length > 1
-  const hasHr = hasStreams && run.streams.heartrate?.length > 1
+  const hasHr =
+    run.heartRate?.source === 'strava' &&
+    (run.heartRate.averageBpm != null ||
+      run.heartRate.maxBpm != null ||
+      run.heartRate.zones?.length > 0)
 
   return (
     <RunShell detail>
@@ -77,7 +81,7 @@ export default function RunDetail() {
             <Stat label="Distance" value={fmtKm(run.distanceMeters || 0)} />
             <Stat label="Time" value={fmtDuration(run.elapsedSeconds || 0)} />
             <Stat
-              label="Avg pace"
+              label="Pace"
               value={fmtPace(run.distanceMeters, run.elapsedSeconds)}
             />
             <Stat label="Tracks" value={String(run.tracks.length)} />
@@ -86,10 +90,9 @@ export default function RunDetail() {
 
         {hasHr ? (
           <Section title="Heart rate zones">
-            <HeartRateZones streams={run.streams} />
+            <HeartRateZones heartRate={run.heartRate} />
             <p className="run-chart-note">
-              Time spent in each zone, as a share of moving time. Zones are % of
-              max HR.
+              Heart-rate values, zones and durations reported by Strava.
             </p>
           </Section>
         ) : hasStreams ? (
@@ -131,9 +134,21 @@ export default function RunDetail() {
                 .sort((a, b) => (a.playedAt < b.playedAt ? -1 : 1))
                 .map((t, i) => (
                   <div key={`${t.trackId}-${i}`} className="run-track">
-                    <TrackArt url={t.imageUrl} />
+                    <TrackArt url={t.imageUrl} spotifyUrl={t.spotifyUrl} />
                     <div className="run-track-info">
-                      <div className="run-track-name">{t.trackName}</div>
+                      <div className="run-track-name">
+                        {t.spotifyUrl ? (
+                          <a
+                            href={t.spotifyUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {t.trackName}
+                          </a>
+                        ) : (
+                          t.trackName
+                        )}
+                      </div>
                       <div className="run-track-artist">
                         {t.artistNames.join(', ')}
                       </div>
@@ -185,22 +200,11 @@ function Stat({ label, value }) {
   )
 }
 
-function TrackArt({ url }) {
-  if (url) {
-    return (
-      <img
-        src={url}
-        alt=""
-        loading="lazy"
-        className="run-track-art"
-        onError={(e) => {
-          e.currentTarget.style.display = 'none'
-        }}
-      />
-    )
-  }
-  return (
-    <div className="run-track-art run-track-art-empty">
+function TrackArt({ url, spotifyUrl }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [url])
+  const content = (
+    <>
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -216,6 +220,22 @@ function TrackArt({ url }) {
         <circle cx="6" cy="18" r="3" />
         <circle cx="18" cy="16" r="3" />
       </svg>
-    </div>
+      {url && !failed && (
+        <img src={url} alt="" loading="lazy" onError={() => setFailed(true)} />
+      )}
+    </>
+  )
+  return spotifyUrl ? (
+    <a
+      className="run-track-art run-track-art-empty"
+      href={spotifyUrl}
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Open track on Spotify"
+    >
+      {content}
+    </a>
+  ) : (
+    <div className="run-track-art run-track-art-empty">{content}</div>
   )
 }

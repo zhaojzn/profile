@@ -71,9 +71,7 @@ export default function Home() {
 
       <section className="personal-intro" aria-label="About Jason" id="about">
         <p className="personal-lead">Building things.</p>
-        <p className="personal-intro-note">
-          Software Developer @ Jostle
-        </p>
+        <p className="personal-intro-note">Software Developer @ Jostle</p>
       </section>
 
       <section aria-labelledby="projects-heading" id="work">
@@ -103,9 +101,11 @@ export default function Home() {
       >
         <div className="personal-running-note">
           <p>
-            I’m training for my first marathon. The{' '}
-            <Link to="/runs">running log</Link> has my miles, pace, heart rate,
-            and whatever was in my headphones.
+            I’m training for my first marathon. Check out my{' '}
+            <Link to="/runs" className="personal-running-link">
+              running log
+            </Link>
+            .
           </p>
           <LatestRun />
         </div>

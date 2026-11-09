@@ -90,7 +90,7 @@ body:has(.run-page) {
 
 .run-totals {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
   margin-top: 36px;
   padding: 22px 0;
@@ -101,6 +101,9 @@ body:has(.run-page) {
   font-family: var(--run-sans);
   font-size: 11px;
   line-height: 1.6;
+}
+.run-detail-totals {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .run-total-value {
   margin-top: 3px;
@@ -428,9 +431,20 @@ body:has(.run-page) {
   object-fit: cover;
 }
 .run-track-art-empty {
+  position: relative;
   display: grid;
   place-items: center;
   color: var(--run-accent);
+}
+.run-track-art-empty > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.run-track-name > a {
+  text-decoration: none;
 }
 .run-track-art-empty svg {
   width: 16px;
@@ -553,13 +567,16 @@ body:has(.run-page) {
     margin-right: -8px;
   }
   .run-totals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 22px 20px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px 12px;
     margin-top: 28px;
     padding-block: 20px;
   }
   .run-total-value {
     font-size: 25px;
+  }
+  .run-detail-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .run-bests {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -613,14 +630,15 @@ body:has(.run-page) {
     margin-top: 40px;
   }
   .run-hr-row {
-    grid-template-columns: 8px 105px minmax(10px, 1fr) 44px 28px;
+    grid-template-columns: 8px 24px 66px minmax(20px, 1fr) 44px 28px;
     gap: 8px;
   }
   .run-hr-row .run-hr-range {
-    display: none;
+    font-size: 10px;
+    white-space: nowrap;
   }
   .run-hr-name {
-    font-size: 10px;
+    display: none;
   }
   .run-hr-time,
   .run-hr-percent {

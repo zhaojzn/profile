@@ -8,11 +8,11 @@ import {
   fmtPace,
   fmtTotalKm,
   fmtTotalTime,
-  fmtMonth,
   GENRE_COLORS,
 } from '../../lib/runs'
 import MonthlyChart from './MonthlyChart'
 import RunningShoe from '../RunningShoe'
+import { distanceRecords, fmtRecordTime } from '../../lib/run-records.mjs'
 
 const PAGE = 9 // runs revealed per "View more"
 
@@ -51,6 +51,7 @@ const Runs = () => {
   }, [])
 
   const stats = useMemo(() => (runs ? computeStats(runs) : null), [runs])
+  const records = useMemo(() => (runs ? distanceRecords(runs) : []), [runs])
 
   return (
     <section id="runs" className="run-log">
@@ -86,44 +87,30 @@ const Runs = () => {
               label="Time on feet"
               value={fmtTotalTime(stats.totalSeconds)}
             />
-            <BigStat
-              label="Avg pace"
-              value={fmtPace(stats.totalMeters, stats.totalSeconds)}
-            />
           </div>
 
           {/* Personal bests */}
           <Heading>Personal bests</Heading>
           <div className="run-bests">
-            <BestCard
-              label="Longest run"
-              value={fmtKm(stats.longest.distanceMeters)}
-              sub={fmtDate(stats.longest.startTime)}
-              to={`/run/${stats.longest.activityId}`}
-            />
-            <BestCard
-              label="Fastest pace"
-              value={fmtPace(
-                stats.fastest.distanceMeters,
-                stats.fastest.elapsedSeconds
-              )}
-              sub={`${fmtKm(stats.fastest.distanceMeters)} · ${fmtDate(
-                stats.fastest.startTime
-              )}`}
-              to={`/run/${stats.fastest.activityId}`}
-            />
-            <BestCard
-              label="Longest time"
-              value={fmtDuration(stats.longestTime.elapsedSeconds)}
-              sub={fmtDate(stats.longestTime.startTime)}
-              to={`/run/${stats.longestTime.activityId}`}
-            />
-            <BestCard
-              label="Biggest month"
-              value={`${stats.biggestMonth.km.toFixed(0)} km`}
-              sub={stats.biggestMonth.label}
-            />
+            {records.map(({ label, best }) => (
+              <BestCard
+                key={label}
+                label={label}
+                value={best ? fmtRecordTime(best.elapsedSeconds) : '—'}
+                sub={
+                  best
+                    ? fmtDate(best.startTime)
+                    : label === 'Marathon'
+                    ? 'Not run yet'
+                    : 'No recorded effort'
+                }
+                to={best ? `/run/${best.activityId}` : undefined}
+              />
+            ))}
           </div>
+          <p className="run-chart-note">
+            Best recorded elapsed times, from Strava.
+          </p>
 
           {/* Training volume */}
           <Heading>
@@ -307,37 +294,6 @@ function computeStats(runs) {
   const totalMeters = runs.reduce((a, r) => a + (r.distanceMeters || 0), 0)
   const totalSeconds = runs.reduce((a, r) => a + (r.elapsedSeconds || 0), 0)
 
-  const longest = runs.reduce(
-    (a, r) => (r.distanceMeters > (a?.distanceMeters || 0) ? r : a),
-    runs[0]
-  )
-  const longestTime = runs.reduce(
-    (a, r) => (r.elapsedSeconds > (a?.elapsedSeconds || 0) ? r : a),
-    runs[0]
-  )
-
-  // Fastest avg pace, only among runs ≥ 2km so a short sprint doesn't win.
-  const pacePool = runs.filter(
-    (r) => (r.distanceMeters || 0) >= 2000 && r.elapsedSeconds > 0
-  )
-  const fastest = (pacePool.length ? pacePool : runs).reduce((a, r) => {
-    const p = r.elapsedSeconds / r.distanceMeters
-    const ap = a.elapsedSeconds / a.distanceMeters
-    return p < ap ? r : a
-  })
-
-  // Biggest single calendar month by distance.
-  const monthly = new Map()
-  for (const r of runs) {
-    const key = r.startTime.slice(0, 7) // YYYY-MM
-    monthly.set(key, (monthly.get(key) || 0) + (r.distanceMeters || 0) / 1000)
-  }
-  let biggestMonth = { label: '—', km: 0 }
-  for (const [key, km] of monthly) {
-    if (km > biggestMonth.km)
-      biggestMonth = { label: fmtMonth(`${key}-01`), km }
-  }
-
   // Most-played genres across all runs, by track count. Skip catch-all
   // buckets — they're noise in a "what I run to" ranking.
   const IGNORE = new Set(['uncategorized', 'unknown', 'other'])
@@ -360,10 +316,6 @@ function computeStats(runs) {
     count: runs.length,
     totalMeters,
     totalSeconds,
-    longest,
-    longestTime,
-    fastest,
-    biggestMonth,
     topGenres,
   }
 }
