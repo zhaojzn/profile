@@ -1,7 +1,33 @@
 import { createSpotifyArtworkResolver } from './spotify-artwork.mjs'
+import { sanitizeSpotifyStatus } from './spotify-status.mjs'
 
 const CACHE_MS = 25_000
 const UPSTREAM_TIMEOUT_MS = 6_000
+const FAILURE_BACKOFF_MS = 60_000
+
+class ListeningUnavailable extends Error {
+  constructor(reason, retryAfterSeconds = 60) {
+    super('Listening status unavailable.')
+    this.reason = reason
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
+function upstreamFailure(response, data) {
+  const code = Number(data?.error)
+  if (code === 33) return new ListeningUnavailable('lastfm_pro_required')
+  if (code === 10 || code === 26)
+    return new ListeningUnavailable('lastfm_api_key_rejected')
+  if (code === 6) return new ListeningUnavailable('lastfm_account_unavailable')
+  if (response.status === 429 || code === 29) {
+    const retry = Number(response.headers.get('Retry-After')) || 60
+    return new ListeningUnavailable(
+      'rate_limited',
+      Math.min(900, Math.max(30, retry))
+    )
+  }
+  return new ListeningUnavailable('upstream_unavailable')
+}
 
 function json(body, status = 200, cache = false) {
   return Response.json(body, {
@@ -81,21 +107,46 @@ export function createListeningHandler({
 
     const config = getConfig()
     const { username, apiKey } = config
-    if (!username?.trim() || !apiKey?.trim()) {
+    const spotifyListeningUrl = config.spotifyListeningUrl?.trim()
+    if (!spotifyListeningUrl && (!username?.trim() || !apiKey?.trim())) {
       return json({ configured: false, track: null })
     }
     const identity = JSON.stringify([
-      username.trim(),
-      apiKey.trim(),
+      username?.trim(),
+      apiKey?.trim(),
+      spotifyListeningUrl,
       config.spotifyClientId?.trim(),
       config.spotifyClientSecret?.trim(),
     ])
     if (cached?.identity === identity && cached.until > now()) {
-      return json(cached.body, 200, true)
+      return json(cached.body, 200, cached.cacheable)
     }
 
     if (!pending || pending.identity !== identity) {
       const promise = (async () => {
+        if (spotifyListeningUrl) {
+          const url = new URL(spotifyListeningUrl)
+          if (url.protocol !== 'https:')
+            throw new ListeningUnavailable('upstream_unavailable')
+          const response = await fetcher(url.href, {
+            signal: AbortSignal.timeout(8_000),
+            headers: { Accept: 'application/json' },
+          })
+          if (!response.ok)
+            throw new ListeningUnavailable('upstream_unavailable')
+          const body = sanitizeSpotifyStatus(await response.json())
+          const ttl =
+            body.status === 'unavailable'
+              ? body.retryAfterSeconds * 1000
+              : CACHE_MS
+          cached = {
+            identity,
+            until: now() + ttl,
+            body,
+            cacheable: body.status !== 'unavailable',
+          }
+          return body
+        }
         const params = new URLSearchParams({
           method: 'user.getrecenttracks',
           user: username.trim(),
@@ -110,10 +161,12 @@ export function createListeningHandler({
             headers: { Accept: 'application/json' },
           }
         )
-        if (!response.ok) throw new Error('Last.fm unavailable')
-        const data = await response.json()
-        if (data.error || !data.recenttracks)
-          throw new Error('Last.fm unavailable')
+        // Last.fm returns a structured error for subscription/auth failures.
+        // Read it even on 403 so an account restriction is not mislabeled as
+        // a gateway outage (or replaced by Cloudflare's HTML error page).
+        const data = await response.json().catch(() => null)
+        if (!response.ok || data?.error || !data?.recenttracks)
+          throw upstreamFailure(response, data)
         const items = data.recenttracks.track
         const track = normalizeTrack(Array.isArray(items) ? items[0] : items)
         const spotify = await resolveArtwork(track, config)
@@ -130,7 +183,7 @@ export function createListeningHandler({
           )}`,
           track,
         }
-        cached = { identity, until: now() + CACHE_MS, body }
+        cached = { identity, until: now() + CACHE_MS, body, cacheable: true }
         return body
       })()
       pending = { identity, promise }
@@ -138,17 +191,35 @@ export function createListeningHandler({
 
     const request = pending
     try {
-      return json(await request.promise, 200, true)
-    } catch {
+      const body = await request.promise
+      return json(body, 200, body.status !== 'unavailable')
+    } catch (error) {
       // Never label cached listening activity as live after an upstream failure.
-      return json(
-        {
-          configured: true,
-          track: null,
-          error: 'Listening status unavailable.',
-        },
-        502
-      )
+      // This optional widget can be unavailable while the endpoint is healthy.
+      // Return a truthful availability result, not a 502 for the whole route.
+      const reason =
+        error instanceof ListeningUnavailable
+          ? error.reason
+          : 'upstream_unavailable'
+      const retryAfterSeconds =
+        error instanceof ListeningUnavailable
+          ? error.retryAfterSeconds
+          : FAILURE_BACKOFF_MS / 1000
+      const body = {
+        configured: true,
+        ...(spotifyListeningUrl ? { source: 'spotify' } : {}),
+        status: 'unavailable',
+        track: null,
+        reason,
+        retryAfterSeconds,
+      }
+      cached = {
+        identity,
+        until: now() + retryAfterSeconds * 1000,
+        body,
+        cacheable: false,
+      }
+      return json(body)
     } finally {
       if (pending === request) pending = null
     }

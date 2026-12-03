@@ -81,7 +81,7 @@ export function ListeningLine({ status }) {
             </time>
           )}
           <a href={status.profileUrl} target="_blank" rel="noreferrer">
-            last.fm
+            {status.source === 'spotify' ? 'spotify' : 'last.fm'}
           </a>
         </div>
         <a

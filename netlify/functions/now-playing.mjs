@@ -6,6 +6,7 @@ const listening = createListeningHandler({
     apiKey: process.env.LASTFM_API_KEY,
     spotifyClientId: process.env.SPOTIFY_CLIENT_ID,
     spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET,
+    spotifyListeningUrl: process.env.SPOTIFY_LISTENING_URL,
   }),
 })
 

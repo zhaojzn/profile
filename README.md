@@ -16,9 +16,22 @@ activity descriptions or replace music history.
 
 ## Listening status
 
-The homepage reads `/api/now-playing`, backed by Last.fm. It shows the current
-track, or the most recent scrobble when nothing is playing, and checks every
-30 seconds while the page is visible. Spotify links search for that song.
+The homepage reads `/api/now-playing` and checks every 30 seconds while the page
+is visible. With `SPOTIFY_LISTENING_URL` configured, it uses the portfolio's
+direct Spotify reader: currently playing, or the real most recently played
+track when no player is active. Song links and artwork come from Spotify.
+The AWS backend stores/refreshes the user's OAuth tokens; no refresh token,
+private account data or playback/device metadata reaches the browser.
+
+The owner must approve `user-read-currently-playing` and
+`user-read-recently-played` through the existing Spotify OAuth callback.
+The owner/admin setup command in Stravify, `connectPortfolioSpotify.ts`, uses
+AWS IAM credentials to create a ten-minute, single-use connection link for the
+fixed portfolio owner. Consent and sign-in still happen on Spotify. It does
+not expose an anonymous connect endpoint or accept a public user ID.
+
+Without a direct Spotify source URL, the legacy Last.fm reader remains
+available. It shows the current track, or the latest scrobble when idle:
 
 1. Connect Spotify Scrobbling and Spotify Playback in your
    [Last.fm application settings](https://www.last.fm/settings/applications).
@@ -31,9 +44,18 @@ track, or the most recent scrobble when nothing is playing, and checks every
    selection). Mark the API key as secret, then redeploy. The included function
    and redirect handle the endpoint.
 
-Until configured, or if Last.fm is unavailable, the listening line stays hidden.
+Until connected/configured, or if the selected provider is unavailable, the listening line stays hidden.
 An outage never presents a cached track as currently playing. The endpoint caches
 successful responses for 25 seconds to limit upstream requests.
+
+Last.fm requires an active Pro subscription on the API key owner's account for
+`user.getRecentTracks` as of December 1, 2026. Its error 33 is reported as
+`{ status: "unavailable", reason: "lastfm_pro_required", track: null }` with
+HTTP 200, rather than a misleading 502/Cloudflare gateway error. Other provider
+outages also return a safe availability result. Failures back off for a minute;
+rate limits respect `Retry-After`. No cached song is mislabeled as playing live.
+Spotify app credentials by themselves provide artwork only; live Spotify
+listening uses the separate user authorization described above.
 
 ### Spotify album artwork (optional)
 

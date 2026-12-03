@@ -117,7 +117,7 @@ test('a failed refresh does not return an old track as live', async () => {
   assert.equal((await (await handler()).json()).track.isPlaying, true)
   clock = 26_000
   const response = await handler()
-  assert.equal(response.status, 502)
+  assert.equal(response.status, 200)
   assert.equal(response.headers.get('Cache-Control'), 'no-store')
   assert.equal((await response.json()).track, null)
 })
@@ -127,10 +127,101 @@ test('Last.fm JSON errors and unexpected methods fail safely', async () => {
     getConfig: config,
     fetcher: async () => Response.json({ error: 10, message: 'Invalid key' }),
   })
-  assert.equal((await handler()).status, 502)
+  const unavailable = await handler()
+  assert.equal(unavailable.status, 200)
+  assert.equal((await unavailable.json()).reason, 'lastfm_api_key_rejected')
   const denied = await handler('POST')
   assert.equal(denied.status, 405)
   assert.equal(denied.headers.get('Allow'), 'GET')
+})
+
+test('Last.fm Pro-required errors are availability results, never a Bad Gateway response', async () => {
+  for (const status of [200, 403]) {
+    const handler = createListeningHandler({
+      getConfig: config,
+      fetcher: async () =>
+        Response.json(
+          { error: 33, message: 'Pro Required - account needs a subscription' },
+          { status }
+        ),
+    })
+    const response = await handler()
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(await response.json(), {
+      configured: true,
+      status: 'unavailable',
+      track: null,
+      reason: 'lastfm_pro_required',
+      retryAfterSeconds: 60,
+    })
+  }
+})
+
+test('failed lookups back off, do not replay a live track, and recover after the account is fixed', async () => {
+  let clock = 0
+  let calls = 0
+  const handler = createListeningHandler({
+    getConfig: config,
+    now: () => clock,
+    fetcher: async () => {
+      calls++
+      return clock < 60_000
+        ? Response.json({ error: 33 }, { status: 403 })
+        : upstream([track])
+    },
+  })
+  const first = await (await handler()).json()
+  assert.equal(first.reason, 'lastfm_pro_required')
+  clock = 30_000
+  assert.equal((await (await handler()).json()).track, null)
+  assert.equal(calls, 1)
+  clock = 60_001
+  const recovered = await (await handler()).json()
+  assert.equal(recovered.track.isPlaying, true)
+  assert.equal(recovered.track.title, track.name)
+  assert.equal(calls, 2)
+})
+
+test('HTML gateway responses, timeouts and malformed upstream data fail safely without leaking details', async () => {
+  for (const fetcher of [
+    async () => new Response('<h1>Bad gateway</h1>', { status: 502 }),
+    async () => {
+      throw new Error('Timed out with private request details')
+    },
+    async () => Response.json({ unexpected: true }),
+  ]) {
+    const handler = createListeningHandler({ getConfig: config, fetcher })
+    const response = await handler()
+    const body = await response.json()
+    assert.equal(response.status, 200)
+    assert.equal(body.status, 'unavailable')
+    assert.equal(body.track, null)
+    assert.equal(JSON.stringify(body).includes('private'), false)
+  }
+})
+
+test('rate-limit responses honor Retry-After rather than hammering the provider', async () => {
+  let clock = 0
+  let calls = 0
+  const handler = createListeningHandler({
+    getConfig: config,
+    now: () => clock,
+    fetcher: async () => {
+      calls++
+      return Response.json(
+        { error: 29 },
+        { status: 429, headers: { 'Retry-After': '120' } }
+      )
+    },
+  })
+  assert.equal((await (await handler()).json()).retryAfterSeconds, 120)
+  clock = 61_000
+  await handler()
+  assert.equal(calls, 1)
+  clock = 121_000
+  await handler()
+  assert.equal(calls, 2)
 })
 
 test('Last.fm placeholder artwork uses the local fallback instead', () => {

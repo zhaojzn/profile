@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => {
       apiKey: env.LASTFM_API_KEY,
       spotifyClientId: env.SPOTIFY_CLIENT_ID,
       spotifyClientSecret: env.SPOTIFY_CLIENT_SECRET,
+      spotifyListeningUrl: env.SPOTIFY_LISTENING_URL,
     }),
   })
   return {
